@@ -1,0 +1,49 @@
+# Task 02 — Stopwatch Web Application
+
+**SkillCraft Technology · Web Development Internship**
+
+## Overview
+
+A precision stopwatch with a visually striking SVG circular progress ring, lap time tracking, and statistical analysis of lap performance. Built with vanilla HTML, CSS, and JavaScript.
+
+## Features Implemented
+
+| Feature | Details |
+|---------|---------|
+| **Start / Pause / Resume** | Toggles between running and paused states with smooth UI updates |
+| **Reset** | Clears elapsed time, lap history, and resets all UI |
+| **Lap Recording** | Records current lap time and total elapsed time with a single click |
+| **Lap Analysis** | Automatically identifies and highlights the **best** (fastest) and **slowest** laps |
+| **Δ from Best** | Shows how much slower each lap is compared to the fastest lap |
+| **Summary Stats** | Displays best, worst, and average lap times when ≥ 2 laps are recorded |
+| **SVG Progress Ring** | 60-second cycle animated ring with tick marks and glow effect |
+| **High-Precision Timing** | Uses `performance.now()` for sub-millisecond accuracy |
+| **Keyboard Shortcuts** | `Space` = Start/Pause, `L` = Lap, `R` = Reset |
+| **Accessible** | ARIA roles, `aria-live` regions, `aria-label` on all controls |
+
+## Project Structure
+
+```
+Task-02-Stopwatch/
+├── index.html   # Semantic HTML — ring display, controls, lap list
+├── style.css    # Dark theme, SVG ring styles, lap row states, responsive
+└── app.js       # RAF timing loop, lap logic, ring math, keyboard shortcuts
+```
+
+## Technical Highlights
+
+- **Timing Engine:** `requestAnimationFrame` loop using `performance.now()` — avoids `setInterval` drift
+- **SVG Ring:** Animated via `stroke-dashoffset` calculated from elapsed time modulo 60s
+- **Lap Delta:** Each lap is compared against the minimum lap time in the session
+
+## How to Run
+
+Open `index.html` in any modern browser — no build step required.
+
+## Keyboard Shortcuts
+
+| Key | Action |
+|-----|--------|
+| `Space` | Start / Pause |
+| `L` | Record Lap |
+| `R` | Reset |

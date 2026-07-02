@@ -1,0 +1,342 @@
+/**
+ * Precision Stopwatch — JavaScript
+ * SkillCraft Technology Internship · Task 02
+ *
+ * Features:
+ *  - High-precision timing via performance.now()
+ *  - Start / Pause / Resume / Reset
+ *  - Lap recording with best / worst / avg analysis
+ *  - SVG progress ring (60-second cycle)
+ *  - Animated tick marks on ring
+ *  - Keyboard shortcuts: Space (start/pause), L (lap), R (reset)
+ */
+
+'use strict';
+
+/* ============================================================
+   STATE
+   ============================================================ */
+const state = {
+  running:      false,
+  startTime:    0,      // performance.now() when last started
+  elapsed:      0,      // ms accumulated before last pause
+  lapStart:     0,      // ms when current lap started
+  lapElapsed:   0,      // ms accumulated in current lap before last pause
+  laps:         [],     // Array of { lapMs, totalMs }
+  rafId:        null,
+};
+
+/* ============================================================
+   DOM REFS
+   ============================================================ */
+const timeHms      = document.getElementById('time-hms');
+const timeMs       = document.getElementById('time-ms');
+const statusLabel  = document.getElementById('status-label');
+const ringProgress = document.getElementById('ring-progress');
+const btnStart     = document.getElementById('btn-start-stop');
+const btnReset     = document.getElementById('btn-reset');
+const btnLap       = document.getElementById('btn-lap');
+const lapsList     = document.getElementById('laps-list');
+const lapsEmpty    = document.getElementById('laps-empty');
+const lapsHeader   = document.getElementById('laps-header');
+const lapsSummary  = document.getElementById('laps-summary');
+const sumBestVal   = document.getElementById('sum-best-val');
+const sumWorstVal  = document.getElementById('sum-worst-val');
+const sumAvgVal    = document.getElementById('sum-avg-val');
+const btnStartIcon = btnStart.querySelector('.btn-icon-play');
+const btnPauseIcon = btnStart.querySelector('.btn-icon-pause');
+const btnStartLbl  = document.getElementById('btn-start-label');
+
+/* Ring geometry */
+const RING_CIRCUMFERENCE = 2 * Math.PI * 118; // ≈ 741.4
+
+/* ============================================================
+   FORMATTING HELPERS
+   ============================================================ */
+function formatTime(ms) {
+  const totalSec  = Math.floor(ms / 1000);
+  const hours     = Math.floor(totalSec / 3600);
+  const minutes   = Math.floor((totalSec % 3600) / 60);
+  const seconds   = totalSec % 60;
+  const millis    = ms % 1000;
+
+  const hms = hours > 0
+    ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
+
+  return { hms, ms: `.${String(millis).padStart(3, '0')}` };
+}
+
+function pad(n) { return String(n).padStart(2, '0'); }
+
+function formatLapTime(ms) {
+  const { hms, ms: mil } = formatTime(ms);
+  return hms + mil;
+}
+
+/* ============================================================
+   RING PROGRESS
+   ============================================================ */
+function updateRing(ms) {
+  // One full cycle = 60 seconds
+  const progress = (ms % 60000) / 60000;
+  const offset   = RING_CIRCUMFERENCE * (1 - progress);
+  ringProgress.style.strokeDashoffset = offset.toFixed(2);
+}
+
+/* ============================================================
+   RENDER LOOP
+   ============================================================ */
+function renderLoop() {
+  const now     = performance.now();
+  const elapsed = state.elapsed + (now - state.startTime);
+  const lapElapsed = state.lapElapsed + (now - state.startTime);
+
+  const { hms, ms } = formatTime(elapsed);
+  timeHms.textContent = hms;
+  timeMs.textContent  = ms;
+  updateRing(elapsed);
+
+  state.rafId = requestAnimationFrame(renderLoop);
+}
+
+/* ============================================================
+   CONTROLS
+   ============================================================ */
+function startTimer() {
+  if (state.running) return;
+  state.running   = true;
+  state.startTime = performance.now();
+
+  btnStartIcon.style.display = 'none';
+  btnPauseIcon.style.display = 'block';
+  btnStartLbl.textContent    = 'Pause';
+  btnStart.setAttribute('aria-label', 'Pause stopwatch');
+
+  statusLabel.textContent = 'Running';
+  statusLabel.className   = 'time-label running';
+
+  btnReset.disabled = false;
+  btnLap.disabled   = false;
+
+  ringProgress.classList.add('running');
+
+  state.rafId = requestAnimationFrame(renderLoop);
+}
+
+function pauseTimer() {
+  if (!state.running) return;
+  state.running = false;
+
+  cancelAnimationFrame(state.rafId);
+  state.rafId = null;
+
+  const now = performance.now();
+  state.elapsed    += now - state.startTime;
+  state.lapElapsed += now - state.startTime;
+
+  const { hms, ms } = formatTime(state.elapsed);
+  timeHms.textContent = hms;
+  timeMs.textContent  = ms;
+  updateRing(state.elapsed);
+
+  btnStartIcon.style.display = 'block';
+  btnPauseIcon.style.display = 'none';
+  btnStartLbl.textContent    = 'Resume';
+  btnStart.setAttribute('aria-label', 'Resume stopwatch');
+
+  statusLabel.textContent = 'Paused';
+  statusLabel.className   = 'time-label paused';
+
+  ringProgress.classList.remove('running');
+}
+
+function resetTimer() {
+  pauseTimer();
+
+  state.elapsed    = 0;
+  state.lapElapsed = 0;
+  state.lapStart   = 0;
+  state.laps       = [];
+
+  timeHms.textContent = '00:00';
+  timeMs.textContent  = '.000';
+  updateRing(0);
+
+  btnStartIcon.style.display = 'block';
+  btnPauseIcon.style.display = 'none';
+  btnStartLbl.textContent    = 'Start';
+  btnStart.setAttribute('aria-label', 'Start stopwatch');
+
+  statusLabel.textContent = 'Ready';
+  statusLabel.className   = 'time-label';
+
+  btnReset.disabled = true;
+  btnLap.disabled   = true;
+
+  clearLapUI();
+}
+
+function recordLap() {
+  if (!state.running && state.elapsed === 0) return;
+
+  // Compute current totals at this exact moment
+  const now = performance.now();
+  const totalMs = state.running
+    ? state.elapsed + (now - state.startTime)
+    : state.elapsed;
+
+  const lapMs = state.running
+    ? state.lapElapsed + (now - state.startTime)
+    : state.lapElapsed;
+
+  // Reset lap counter
+  state.lapElapsed = 0;
+  if (state.running) state.startTime = now;
+
+  state.laps.push({ lapMs: Math.round(lapMs), totalMs: Math.round(totalMs) });
+
+  renderLaps();
+}
+
+/* ============================================================
+   LAP RENDERING
+   ============================================================ */
+function clearLapUI() {
+  lapsList.innerHTML = '';
+  lapsList.appendChild(lapsEmpty);
+  lapsEmpty.hidden   = false;
+  lapsHeader.hidden  = true;
+  lapsSummary.hidden = true;
+}
+
+function renderLaps() {
+  if (state.laps.length === 0) { clearLapUI(); return; }
+
+  const times = state.laps.map(l => l.lapMs);
+  const bestMs  = Math.min(...times);
+  const worstMs = Math.max(...times);
+  const avgMs   = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
+
+  // Show header
+  lapsEmpty.hidden  = true;
+  lapsHeader.hidden = false;
+
+  // Rebuild list (most recent first)
+  lapsList.innerHTML = '';
+  [...state.laps].reverse().forEach((lap, reversedIdx) => {
+    const idx     = state.laps.length - reversedIdx; // 1-based
+    const isBest  = state.laps.length > 1 && lap.lapMs === bestMs;
+    const isWorst = state.laps.length > 1 && lap.lapMs === worstMs;
+    const deltaMsRaw = lap.lapMs - bestMs;
+    const deltaStr   = deltaMsRaw === 0 ? '—' : `+${formatLapTime(deltaMsRaw)}`;
+    const deltaClass = isBest ? 'delta-best' : (isWorst ? 'delta-worst' : 'delta-neutral');
+
+    const row = document.createElement('div');
+    row.className = `lap-row${isBest ? ' lap-best' : ''}${isWorst ? ' lap-worst' : ''}`;
+    row.setAttribute('role', 'listitem');
+    row.setAttribute('aria-label', `Lap ${idx}: ${formatLapTime(lap.lapMs)}`);
+
+    row.innerHTML = `
+      <div class="lap-num">${idx}</div>
+      <div class="lap-time">
+        ${formatLapTime(lap.lapMs)}
+        ${isBest  ? '<span class="lap-badge badge-best">BEST</span>'  : ''}
+        ${isWorst ? '<span class="lap-badge badge-worst">SLOW</span>' : ''}
+      </div>
+      <div class="lap-total">${formatLapTime(lap.totalMs)}</div>
+      <div class="lap-delta ${deltaClass}">${deltaStr}</div>
+    `;
+    lapsList.appendChild(row);
+  });
+
+  // Summary (show when ≥ 2 laps)
+  if (state.laps.length >= 2) {
+    lapsSummary.hidden   = false;
+    sumBestVal.textContent  = formatLapTime(bestMs);
+    sumWorstVal.textContent = formatLapTime(worstMs);
+    sumAvgVal.textContent   = formatLapTime(avgMs);
+  }
+}
+
+/* ============================================================
+   RING TICK MARKS
+   ============================================================ */
+function drawRingTicks() {
+  const ticksGroup = document.getElementById('ring-ticks');
+  const cx = 130, cy = 130, r = 118;
+  const numTicks = 12;
+
+  for (let i = 0; i < numTicks; i++) {
+    const angle = (i / numTicks) * 2 * Math.PI - Math.PI / 2;
+    const x1 = cx + (r - 14) * Math.cos(angle);
+    const y1 = cy + (r - 14) * Math.sin(angle);
+    const x2 = cx + (r - 6) * Math.cos(angle);
+    const y2 = cy + (r - 6) * Math.sin(angle);
+
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', x1.toFixed(2));
+    line.setAttribute('y1', y1.toFixed(2));
+    line.setAttribute('x2', x2.toFixed(2));
+    line.setAttribute('y2', y2.toFixed(2));
+    line.setAttribute('stroke', 'rgba(255,255,255,0.12)');
+    line.setAttribute('stroke-width', i === 0 || i % 3 === 0 ? '2' : '1');
+    ticksGroup.appendChild(line);
+
+    // Label major ticks (0, 15, 30, 45)
+    if (i % 3 === 0) {
+      const labelVal = i * 5;
+      const lx = cx + (r - 28) * Math.cos(angle);
+      const ly = cy + (r - 28) * Math.sin(angle);
+      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', lx.toFixed(2));
+      text.setAttribute('y', ly.toFixed(2));
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('dominant-baseline', 'central');
+      text.setAttribute('fill', 'rgba(107,127,150,0.8)');
+      text.setAttribute('font-size', '8');
+      text.textContent = labelVal;
+      ticksGroup.appendChild(text);
+    }
+  }
+}
+
+/* ============================================================
+   EVENT LISTENERS
+   ============================================================ */
+btnStart.addEventListener('click', () => {
+  if (state.running) pauseTimer(); else startTimer();
+});
+
+btnReset.addEventListener('click', () => {
+  if (state.elapsed > 0 || state.laps.length > 0) resetTimer();
+});
+
+btnLap.addEventListener('click', recordLap);
+
+/* Keyboard shortcuts */
+document.addEventListener('keydown', (e) => {
+  // Ignore when typing in inputs
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+  switch (e.code) {
+    case 'Space':
+      e.preventDefault();
+      if (state.running) pauseTimer(); else startTimer();
+      break;
+    case 'KeyL':
+      e.preventDefault();
+      if (!btnLap.disabled) recordLap();
+      break;
+    case 'KeyR':
+      e.preventDefault();
+      if (!btnReset.disabled) resetTimer();
+      break;
+  }
+});
+
+/* ============================================================
+   INIT
+   ============================================================ */
+drawRingTicks();
+updateRing(0);
